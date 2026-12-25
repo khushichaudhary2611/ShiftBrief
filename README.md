@@ -4,6 +4,8 @@ A small MERN incident board for on-call shift changes. When an issue spans two s
 
 ![ShiftBrief incident board with sample incidents](docs/board.png)
 
+[Analytics](docs/analytics.png) · [Mobile board](docs/mobile.png) · [Handoff preview](docs/handoff.png)
+
 ## Try it locally
 
 Use Node.js 24 with npm, or Node.js 22.13+ on the 22.x line. From the repository root, run
@@ -37,7 +39,12 @@ This path uses the configured database and skips sample data. Stop the demo firs
 3. Open a row, choose **Start investigating**, and reopen the incident to enter a resolution. A blank or very short note is rejected.
 4. Refresh before a shift change. **Shift handoff** lists all unresolved incidents in the loaded board, even those hidden by filters. Critical incidents appear first. Copy the text into the next shift's notes.
 
-[View the handoff preview](docs/handoff.png)
+## Board and analytics
+
+- Press `/` to focus search, combine status and severity, or choose **Clear filters**. The board shows eight records per page. Sorting by severity places unresolved work first. Date sorting uses the reported time.
+- **Analytics** covers all loaded incidents. The donut includes resolved work. The severity bars show only open and investigating incidents. The service table lists the services with the most active work first.
+- Average resolution time uses the interval from creation to the last update of each resolved incident. This works because resolution is the last allowed change. If resolved incidents become editable, the app will need a separate resolution timestamp.
+- Press Escape to close an incident or handoff panel. The help button explains the workflow and keyboard shortcuts.
 
 ## How it works
 
@@ -45,7 +52,10 @@ React holds the current list, filters and dialog state. Express owns validation 
 
 | File | Responsibility |
 | --- | --- |
-| `client/main.jsx` | Board, status counts, search, filters and refresh |
+| `client/main.jsx` | Shared incident state, refresh, navigation and save feedback |
+| `client/Board.jsx` | Status counters, search, filters, sorting and pagination |
+| `client/Analytics.jsx` | Resolution time, incident counts and service breakdown |
+| `client/Elements.jsx` | Shared status, severity, owner and chart components |
 | `client/Dialogs.jsx` | New incident, status updates and clipboard handoff |
 | `client/board.js`, `client/api.js` | Ordering, handoff formatting and HTTP requests |
 | `server/start.js` | Connect to MongoDB, start Express and handle shutdown |
@@ -98,7 +108,7 @@ To check manually, create an incident, refresh and verify persistence. Try a res
 
 ## AI development experience
 
-ChatGPT/Codex assisted with the initial project design, implementation, tests and documentation.
+ChatGPT/Codex assisted with the initial implementation, white theme, analytics, tests and documentation.
 
 ### Code0 in VS Code
 
