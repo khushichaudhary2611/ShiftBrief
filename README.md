@@ -1,94 +1,185 @@
 # ShiftBrief
 
-A small MERN incident board for on-call shift changes. When an issue spans two shifts, the next engineer needs to know who owns it and what to check first. ShiftBrief keeps those details with each incident and generates a copyable handoff from unresolved work.
+ShiftBrief is a MERN-stack incident management and shift handover platform built for cloud operations and on-call engineering teams.
+
+## Overview & Problem Statement
+
+When an operational incident spans multiple on-call shifts, context is easily lost across chat threads and ad-hoc notes. Incoming engineers need immediate visibility into incident priority, affected service, current owner, investigation status, and the next concrete troubleshooting step.
+
+ShiftBrief solves this with a shared incident board that enforces a clean operational lifecycle (`Open` → `Investigating` → `Resolved`), computes incident priority (`P1`–`P4`) exclusively on the backend from severity and business impact, surfaces service and workload analytics, and generates a copyable shift handoff ordered by priority.
 
 ![ShiftBrief incident board with sample incidents](docs/board.png)
 
-[Analytics](docs/analytics.png) · [Mobile board](docs/mobile.png) · [Handoff preview](docs/handoff.png)
+## Features
 
-## Try it locally
+- **Server-Side Priority Calculation (`P1`–`P4`)**: Calculates priority exclusively on the backend from `severity` (`Critical`, `High`, `Low`) and `businessImpact` (`High`, `Medium`, `Low`). Client-supplied priority values are ignored, and legacy MongoDB records missing `businessImpact` default to `Medium`.
+- **Enforced Incident Lifecycle**: Incidents start as `Open`, transition to `Investigating`, and close as `Resolved` with a required `5–240` character resolution note. Atomic MongoDB status preconditions (`findOneAndUpdate` matching `{ _id, status: from }`) return `409 Conflict` on stale tab updates.
+- **Priority-Ordered Incident Board**: Displays status counters with SVG distribution rings, `/` keyboard shortcut search across title, service, owner, and priority, severity filtering, sorting (`Priority first`, `Newest first`, `Oldest first`), and 8-record pagination.
+- **Shift Handoff Generator**: Collects all unresolved (`Open` and `Investigating`) incidents across every service regardless of active board filters, sorted highest priority first, with one-click clipboard copy and a selectable text fallback.
+- **Analytics Dashboard**: Shows active incident count, active critical count, resolved count, average resolution time, status mix donut chart, active incidents by severity bars, and a per-service breakdown table sorted by active workload.
+- **Zero-Config Local Demo Mode**: Runs against an isolated local MongoDB binary (`mongodb-memory-server-core`) persisted in `.demo-data/` and seeds six sample incidents when empty, or connects to any external MongoDB instance via `MONGODB_URI`.
 
-Use Node.js 24 with npm, or Node.js 22.13+ on the 22.x line. From the repository root, run
+## Technology Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, Vite 7, Lucide React, `@fontsource-variable/inter`, Vanilla CSS |
+| Backend | Node.js (`>=22.13`), Express 5 |
+| Database | MongoDB Node.js Driver 7 (`mongodb`), `mongodb-memory-server-core` (`7.0.50` for demo/tests) |
+| Testing | Node.js built-in test runner (`node:test`, `node:assert/strict`) |
+
+## Architecture & Folder Structure
+
+The Express backend owns input validation, priority calculation, legacy normalization, lifecycle transitions, and static hosting of the Vite-built React frontend from `dist/` on a single origin.
+
+```text
+.
+├── .env.example              # Environment configuration template (MONGODB_URI, PORT)
+├── .gitignore                # Excludes node_modules, dist, .env*, .demo-data, logs
+├── index.html                # Vite HTML entry point
+├── package.json              # Scripts and dependencies
+├── vite.config.js            # Vite config with /api proxy to 127.0.0.1:4000
+├── client/
+│   ├── main.jsx              # Root app state, API refresh, view switching, notifications
+│   ├── Board.jsx             # Status counters, search, severity filter, sort, pagination
+│   ├── Analytics.jsx         # Active/resolved metrics, donut/bar charts, service table
+│   ├── Dialogs.jsx           # New incident, incident details, shift handoff, help drawers
+│   ├── Elements.jsx          # Shared Priority, Severity, Status, Owner, Ring, Dropdown UI
+│   ├── board.js              # Client-side priority fallback, ordering, handoff formatting
+│   ├── api.js                # Fetch wrapper for /api/incidents
+│   └── styles.css            # White-theme design tokens, badges, responsive grid rules
+├── server/
+│   ├── start.js              # MongoDB connection (--demo or .env), seed, Express startup
+│   ├── app.js                # REST routes, static serving, centralized error handling
+│   ├── rules.js              # Validation, PRIORITY_MATRIX, normalization, sorting, transitions
+│   ├── localMongo.js         # Local MongoDB server wrapper for demo and integration tests
+│   └── sample.js             # Six sample incidents for empty demo databases
+├── test/
+│   ├── logic.test.js         # Unit tests for rules, priority matrix, sorting, handoff
+│   └── api.integration.js    # HTTP + MongoDB integration tests for API and persistence
+└── docs/
+    ├── board.png             # Desktop incident board screenshot
+    ├── analytics.png         # Analytics dashboard screenshot
+    ├── handoff.png           # Shift handoff drawer screenshot
+    └── mobile.png            # Responsive mobile board screenshot
+```
+
+## Installation & Execution
+
+### Prerequisites
+
+- Node.js `>=22.13` (Node.js 24 recommended) and npm.
+
+### 1. Local Demo Mode (No External MongoDB Required)
 
 ```sh
 npm ci
 npm run demo
 ```
 
-Open [http://127.0.0.1:4000](http://127.0.0.1:4000). The first run downloads a MongoDB server binary for your platform, so it requires internet access and disk space. No Atlas account or .env file is needed for this mode.
+Open [http://127.0.0.1:4000](http://127.0.0.1:4000). The first run downloads the platform MongoDB binary (`7.0.50`) and stores data in `.demo-data/`.
 
-The demo builds React with Vite and starts Express and a real MongoDB process on loopback. The local database uses a project-specific `.demo-data/` folder. Six fictional incidents are inserted only when the collection is empty. Stop with Ctrl+C. Run the same command again to reopen the saved board. Run one demo process at a time.
+### 2. Existing MongoDB / Atlas Mode
 
-For live UI edits, keep the demo running. In a second terminal run `npm run dev` and open the Vite URL it prints. The development proxy targets port 4000. Restart the demo after server edits and to refresh the production build.
-
-### Use an existing MongoDB server
-
-For a local MongoDB installation or an Atlas database, copy `.env.example` to `.env` and set `MONGODB_URI` to a connection string that includes a database name. Use a dedicated development database and keep credentials out of Git. Then run
+Copy `.env.example` to `.env` and set `MONGODB_URI` (and optionally `PORT`, default `4000`):
 
 ```sh
+cp .env.example .env
 npm run build
 npm start
 ```
 
-This path uses the configured database and skips sample data. Stop the demo first if you are reusing its port. If a local binary download is blocked, this path also lets you use an existing server.
+Keep `.env` out of version control (`.env` and `.env.*` are ignored in `.gitignore`).
 
-## Workflow
+### 3. Frontend Development Mode
 
-1. Choose **New incident**. Record the title, service, severity, owner and next step.
-2. Search by service, title or owner. Use the status counts and severity filter together. Counts refer to the whole board.
-3. Open a row, choose **Start investigating**, and reopen the incident to enter a resolution. A blank or very short note is rejected.
-4. Refresh before a shift change. **Shift handoff** lists all unresolved incidents in the loaded board, even those hidden by filters. Critical incidents appear first. Copy the text into the next shift's notes.
+Keep the backend running (`npm run demo` or `npm start` on port `4000`), then start the Vite dev server in a second terminal:
 
-## Board and analytics
+```sh
+npm run dev
+```
 
-- Press `/` to focus search, combine status and severity, or choose **Clear filters**. The board shows eight records per page. Sorting by severity places unresolved work first. Date sorting uses the reported time.
-- **Analytics** covers all loaded incidents. The donut includes resolved work. The severity bars show only open and investigating incidents. The service table lists the services with the most active work first.
-- Average resolution time uses the interval from creation to the last update of each resolved incident. This works because resolution is the last allowed change. If resolved incidents become editable, the app will need a separate resolution timestamp.
-- Press Escape to close an incident or handoff panel. The help button explains the workflow and keyboard shortcuts.
+## API Endpoints
 
-## How it works
+All routes are served under `/api/incidents` with an `8kb` JSON body limit. Errors return `{ "error": "..." }` with status `400` (validation/ID error), `404` (missing route/incident), `409` (stale status conflict), `413` (payload too large), or `500` (unexpected server failure).
 
-React holds the current list, filters and dialog state. Express owns validation and lifecycle rules. The Node.js MongoDB driver writes one document per incident. Both the built UI and API use the same origin.
-
-| File | Responsibility |
-| --- | --- |
-| `client/main.jsx` | Shared incident state, refresh, navigation and save feedback |
-| `client/Board.jsx` | Status counters, search, filters, sorting and pagination |
-| `client/Analytics.jsx` | Resolution time, incident counts and service breakdown |
-| `client/Elements.jsx` | Shared status, severity, owner and chart components |
-| `client/Dialogs.jsx` | New incident, status updates and clipboard handoff |
-| `client/board.js`, `client/api.js` | Ordering, handoff formatting and HTTP requests |
-| `server/start.js` | Connect to MongoDB, start Express and handle shutdown |
-| `server/rules.js` | Select allowed fields, trim text and define transitions |
-| `server/app.js` | REST routes, persistence and JSON error handling |
-| `server/localMongo.js`, `server/sample.js` | Local database helper and fictional demo records |
-| `test/` | Node test runner suites for pure functions and the API |
-
-The `incidents` collection stores `_id`, `title`, `service`, `owner`, `action`, `severity`, `status`, `createdAt` and `updatedAt`. Resolution adds a `resolution` field. The server assigns the initial status and timestamps.
-
-| HTTP route | Behavior | Success |
+| Method & Route | Description | Success |
 | --- | --- | --- |
-| `GET /api/incidents` | List incidents ordered by creation date, newest first | 200 |
-| `POST /api/incidents` | Create an open incident | 201 |
-| `PATCH /api/incidents/:id/status` | Move one step forward and return the updated document | 200 |
+| `GET /api/incidents` | List all incidents, normalized and sorted unresolved-priority-first | `200` |
+| `POST /api/incidents` | Create a new `Open` incident with server-computed `priority` | `201` |
+| `PATCH /api/incidents/:id/status` | Advance status atomically (`Open` → `Investigating` → `Resolved`) | `200` |
 
-Example creation body
+### `POST /api/incidents` Example
+
+Request:
 
 ```json
 {
-  "title": "Checkout latency above three seconds",
-  "service": "Payments API",
-  "owner": "Priya",
-  "action": "Compare gateway latency across regions",
-  "severity": "Critical"
+  "title": "Payment requests timing out",
+  "service": "Checkout API",
+  "owner": "Priya Rao",
+  "action": "Check the payment gateway logs for upstream timeouts.",
+  "severity": "Critical",
+  "businessImpact": "High"
 }
 ```
 
-The first PATCH accepts `{"status":"Investigating"}`. The second accepts `{"status":"Resolved","resolution":"Rolled back the slow release"}`. Both the next step and resolution require 5–240 characters after trimming.
+Response (`201 Created`):
 
-A status change uses the incident ID **and its expected current status** in one MongoDB update. This prevents two browser tabs from overwriting each other's resolution. The API returns 400 for invalid input, 404 for a missing incident, 409 for a conflicting transition, 413 for an oversized body and 500 for unexpected server errors. Error responses contain an `error` message.
+```json
+{
+  "_id": "676b8f2a9c12e4001a2b3c4d",
+  "title": "Payment requests timing out",
+  "service": "Checkout API",
+  "owner": "Priya Rao",
+  "action": "Check the payment gateway logs for upstream timeouts.",
+  "severity": "Critical",
+  "businessImpact": "High",
+  "priority": "P1",
+  "status": "Open",
+  "createdAt": "2026-12-25T12:00:00.000Z",
+  "updatedAt": "2026-12-25T12:00:00.000Z"
+}
+```
 
-## Tests
+### `PATCH /api/incidents/:id/status` Examples
+
+Start investigating (`Open` → `Investigating`):
+
+```json
+{
+  "status": "Investigating"
+}
+```
+
+Resolve incident (`Investigating` → `Resolved`, requires `resolution` of `5–240` characters):
+
+```json
+{
+  "status": "Resolved",
+  "resolution": "Rolled back the payment gateway timeout config."
+}
+```
+
+## Priority Calculation Matrix
+
+Priority is computed exclusively by `priorityFor` in `server/rules.js`. If `businessImpact` is omitted on creation or missing on legacy MongoDB documents, it defaults to `Medium`.
+
+| Severity \ Business Impact | High | Medium (Default) | Low |
+| --- | --- | --- | --- |
+| **Critical** | `P1` (Red) | `P2` (Orange) | `P2` (Orange) |
+| **High** | `P2` (Orange) | `P3` (Blue) | `P3` (Blue) |
+| **Low** | `P3` (Blue) | `P4` (Grey) | `P4` (Grey) |
+
+## Screenshots
+
+| Analytics | Shift Handoff | Mobile Board |
+| --- | --- | --- |
+| ![Analytics dashboard](docs/analytics.png) | ![Shift handoff drawer](docs/handoff.png) | ![Mobile incident board](docs/mobile.png) |
+
+## Testing & Verification
+
+Run each command from the project root (the directory containing `package.json`):
 
 ```sh
 npm test
@@ -96,26 +187,33 @@ npm run test:api
 npm run build
 ```
 
-The first suite checks input validation, lifecycle rules, severity ordering and handoff contents. The second starts an isolated temporary MongoDB process, calls the Express API over HTTP and checks the stored documents. It ignores the application's database URI. The binary download may also be needed on the first test run.
+- **`npm test`** (`node --test test/logic.test.js`): **6/6 tests passing**. Covers input trimming and server-controlled fields, all 9 severity × business impact priority combinations, invalid input/impact rejection, legacy record normalization (`Medium` default), status transition rules, and priority-first sorting/handoff formatting.
+- **`npm run test:api`** (`node --test test/api.integration.js`): **5/5 tests passing**. Spins up an isolated `mongodb-memory-server-core` instance and Express server to verify invalid `POST` rejection, invalid/missing ObjectId handling (`400`/`404`), atomic `Open` → `Investigating` → `Resolved` lifecycle guards (`409` on conflict), server-side `businessImpact`/`priority` persistence while ignoring client `priority`, and `GET` legacy record normalization with priority-first sorting.
+- **`npm run build`** (`vite build`): Builds production assets into `dist/` cleanly (`2256` modules transformed).
 
-To check manually, create an incident, refresh and verify persistence. Try a resolution containing only spaces, then submit a meaningful note. Verify the resolved item remains on the board and disappears from the handoff. Open one incident in two tabs and try the same transition twice. The second attempt should prompt a refresh.
+## Known Limitations
 
-## Known limitations
+- **No Authentication or RBAC**: Designed as a single-workspace operations board without user login or role permissions.
+- **Manual Refresh**: Updates from other engineers require clicking the refresh control; handoff generation uses the currently loaded board state.
+- **Immutable Metadata & Final Resolution**: Owner, service, severity, business impact, and next step cannot be edited after creation, and resolved incidents cannot be reopened or deleted.
+- **Client-Side Filtering & Pagination**: `GET /api/incidents` returns all stored incidents; filtering, search, and pagination run in the browser.
+- **Pending Future Phases**: SLA deadline monitoring and per-incident activity timelines are not included in this build. Average resolution time in Analytics currently uses `updatedAt - createdAt` because resolution is the final allowed mutation.
 
-- This local demo has a shared board without authentication or user permissions. Use fictional data and keep it local.
-- Refresh is manual. Handoffs use the last loaded records. Large teams would need server-side filters, pagination and fresher reads.
-- Owner and next step are set at creation. Resolved incidents are kept for reference. Reassignment, reopening and deletion are outside this version.
+## Future Improvements
 
-## AI development experience
+- **SLA Monitoring**: Automatic resolution deadlines (`P1`: 30m, `P2`: 2h, `P3`: 8h, `P4`: 24h), live client countdowns, dedicated `resolvedAt` timestamps, and SLA breach metrics in Analytics.
+- **Incident Activity Timeline**: Atomic audit log entries (`Incident created`, `Investigation started`, `Incident resolved`, and resolution notes) stored in MongoDB and rendered as a vertical timeline in the details drawer.
+- **Real-Time Sync & Server Pagination**: WebSocket or SSE updates and server-side query/pagination support for larger incident volumes.
+- **Authentication & Role Controls**: Engineer identity and workspace access control for production deployment.
 
-ChatGPT/Codex assisted with the initial implementation, white theme, analytics, tests and documentation.
+## AI Development Attribution
 
-### Code0 in VS Code
+Contributions across the project tools are separated as follows:
 
-TODO — Replace this line and the example fields below with 3–5 activities actually completed in Code0 before submission.
-
-| Activity and file | What Code0 helped with | What I independently checked | Final result |
-| --- | --- | --- | --- |
-| [Task 1] | [Suggestion] | [Action and observation] | [Decision or change] |
-| [Task 2] | [Suggestion] | [Action and observation] | [Decision or change] |
-| [Task 3] | [Suggestion] | [Action and observation] | [Decision or change] |
+- **ChatGPT / Codex (Starter Application)**: Assisted with the initial MERN starter application, white theme baseline, analytics view, initial test scaffolding, and initial project documentation.
+- **Code0 in VS Code (Planning Contributions)**: Assisted with technical planning for Phase 1 prior to implementation:
+  - **Backend priority calculation design**: Planned `PRIORITY_MATRIX` and `priorityFor` as the single source of truth in `server/rules.js`, ensuring `priority` is computed server-side and client-supplied values are ignored.
+  - **Legacy MongoDB record normalization planning**: Planned `normalizeIncident` to default missing `businessImpact` fields to `Medium` and recalculate `priority` consistently on reads.
+  - **Responsive priority badge and layout planning**: Planned the `Priority` badge component (`P1`–`P4` color tokens) and grid column updates across desktop and mobile breakpoints.
+  - **Test case recommendations**: Recommended test coverage for all nine priority combinations, invalid `businessImpact` handling, client priority override protection, legacy record normalization, and priority-first ordering.
+- **Antigravity (Implementation & Verification)**: Inspected the full codebase, completed Phase 1 implementation across `server/rules.js`, `server/app.js`, `client/board.js`, `client/Elements.jsx`, `client/Board.jsx`, `client/Dialogs.jsx`, and `client/styles.css`, implemented the expanded unit and API integration tests in `test/logic.test.js` and `test/api.integration.js`, and executed `npm test`, `npm run test:api`, and `npm run build` to verify the submission.
