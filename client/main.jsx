@@ -1,125 +1,120 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowRightLeft, CalendarDays, ChevronRight, CircleCheck, CircleDashed, CircleDot,
-  Layers, Plus, RefreshCw, Search, SlidersHorizontal
+  ArrowRightLeft, ChartColumn, CircleHelp, ListChecks, Plus, RefreshCw, WifiOff
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './styles.css'
+import { Brand } from './Elements.jsx'
+import { Board } from './Board.jsx'
+import { Analytics } from './Analytics.jsx'
+import { IncidentDialog, Handoff, Help } from './Dialogs.jsx'
 import { request } from './api.js'
-import { ordered } from './board.js'
-import { IncidentDialog, Handoff } from './Dialogs.jsx'
 
-const filters = [
-  ['All incidents', Layers], ['Open', CircleDot],
-  ['Investigating', CircleDashed], ['Resolved', CircleCheck]
-]
-
-function IncidentRow({ row, open }) {
-  const initials = row.owner.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
-  const date = new Date(row.createdAt)
-  return <button className="row incident" onClick={open}>
-    <span className="subject"><b>{row.title}</b><small>{row.service}</small></span>
-    <span className={'severity ' + row.severity}><i aria-hidden="true"/>{row.severity}</span>
-    <span className={'badge ' + row.status}>{row.status}</span>
-    <span className="owner"><span className="avatar" aria-hidden="true">{initials}</span>{row.owner}</span>
-    <time title={date.toLocaleString()} dateTime={row.createdAt}>
-      {date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {date.toLocaleTimeString('en-GB', {hour: '2-digit', minute:'2-digit'})}
-    </time>
-    <ChevronRight className="arrow" size={17}/>
-  </button>
+function Header({ view, switchView, loading, error, refreshed, refresh, help }) {
+  return <header className="top">
+    <div className="wrap nav">
+      <Brand/>
+      <nav aria-label="Workspace">
+        {['Incidents', 'Analytics'].map(name => {
+          const Icon = name === 'Incidents' ? ListChecks : ChartColumn
+          return <button key={name} aria-current={name === view ? 'page' : undefined}
+            onClick={() => switchView(name)}><Icon size={17}/>{name}</button>
+        })}
+      </nav>
+      <div className="utilities">
+        <span className="sync">{loading ? 'Refreshing…' : error ? 'Refresh failed' :
+          'Updated ' + refreshed?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+        <button className="icon" disabled={loading} title="Refresh board" aria-label="Refresh board" onClick={refresh}>
+          <RefreshCw size={16} className={loading ? 'spin' : ''}/>
+        </button>
+        <span className="separator"/>
+        <button className="icon" title="Help & shortcuts" aria-label="Help & shortcuts" onClick={help}><CircleHelp size={19}/></button>
+      </div>
+    </div>
+  </header>
 }
 
 function App() {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [filter, setFilter] = useState('All incidents')
-  const [query, setQuery] = useState('')
-  const [severity, setSeverity] = useState('')
+  const [error, setError] = useState(false)
+  const [refreshed, setRefreshed] = useState(null)
+  const [view, setView] = useState('Incidents')
   const [dialog, setDialog] = useState(null)
+  const [boardVersion, setBoardVersion] = useState(0)
+  const [notice, setNotice] = useState('')
 
   async function load() {
     setLoading(true)
-    setError('')
+    setError(false)
     try {
       setRows(await request())
+      setRefreshed(new Date())
     } catch {
-      setError('Unable to load incidents. Check the server and refresh the board.')
+      setError(true)
     } finally {
       setLoading(false)
     }
   }
   useEffect(() => { load() }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timeout = setTimeout(() => setNotice(''), 3200)
+    return () => clearTimeout(timeout)
+  }, [notice])
 
   function onSaved(row) {
     setRows(current => [row, ...current.filter(item => item._id !== row._id)])
-    setFilter('All incidents')
-    setQuery('')
-    setSeverity('')
+    setBoardVersion(value => value + 1)
+    setView('Incidents')
     setDialog(null)
+    setNotice(row.status === 'Open' ? 'Incident created' : 'Status updated to ' + row.status)
   }
 
-  const visible = ordered(rows).filter(row =>
-    (filter === 'All incidents' || row.status === filter) &&
-    (!severity || row.severity === severity) &&
-    [row.title, row.owner, row.service].some(value => value.toLowerCase().includes(query.trim().toLowerCase()))
-  )
+  const active = rows.filter(row => row.status !== 'Resolved')
+  const services = new Set(active.map(row => row.service)).size
   const close = () => setDialog(null)
-  const offline = loading || Boolean(error)
+  const board = view === 'Incidents'
+  const offline = loading || error
+  const summary = active.length
+    ? active.length + ' active incident' + (active.length === 1 ? '' : 's') +
+      ' across ' + services + (services === 1 ? ' service' : ' services')
+    : 'No active incidents'
 
   return <>
-    <header><div className="wrap nav">
-      <div className="brand">
-        <svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="#4546cf"/>
-          <path fill="#fff" d="M6 20 15 8h7L13 20z"/>
-          <path fill="#b9caff" d="M14 28 23 16h7l-9 12z"/>
-          <path fill="#fff" d="M8 28 23 8h5L13 28z"/>
-        </svg>ShiftBrief
-      </div>
-      <div className="date"><CalendarDays size={16}/>{new Date().toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', year:'numeric' })}</div>
-    </div></header>
+    <Header view={view} switchView={setView} loading={loading} error={error}
+      refreshed={refreshed} refresh={load} help={() => setDialog({ type: 'help' })}/>
     <main className="wrap">
       <div className="heading">
-        <div><h1>Incident board</h1><p>Track service issues and prepare the next shift.</p></div>
+        <div>
+          <h1>{board ? 'Incident board' : 'Analytics'}</h1>
+          <p>{offline ? (error ? 'Data unavailable' : 'Loading incidents…') :
+            board ? summary : 'Incident volume and resolution times across all services'}</p>
+        </div>
         <div className="actions">
-          <button disabled={offline} onClick={() => setDialog({ type: 'handoff' })}><ArrowRightLeft size={16}/> Shift handoff</button>
-          <button className="primary" disabled={offline} onClick={() => setDialog({})}><Plus size={18}/> New incident</button>
+          <button disabled={offline} onClick={() => setDialog({ type: 'handoff' })}>
+            <ArrowRightLeft size={16}/> Shift handoff
+          </button>
+          <button className="primary" disabled={offline} onClick={() => setDialog({ type: 'incident' })}>
+            <Plus size={18}/> New incident
+          </button>
         </div>
       </div>
-      <div className="stats" aria-label="Filter by status">
-        {filters.map(([name, Icon]) => <button key={name} className={'stat ' + name.split(' ')[0]}
-          aria-pressed={name === filter} onClick={() => setFilter(name)}>
-          <span className="symbol"><Icon size={19}/></span>
-          <span>{name}</span>
-          <b>{offline ? '–' : name === 'All incidents' ? rows.length : rows.filter(row => row.status === name).length}</b>
-        </button>)}
-      </div>
-      <section className="panel" aria-label="Incidents">
-        <div className="tools">
-          <label className="search"><Search size={17}/><input type="search" aria-label="Search incidents"
-            placeholder="Search incident, service or owner" value={query} onChange={e => setQuery(e.target.value)}/></label>
-          <label className="select"><SlidersHorizontal size={15}/>
-            <select aria-label="Filter by severity" value={severity} onChange={e => setSeverity(e.target.value)}>
-              <option value="">All severities</option><option>Critical</option><option>High</option><option>Low</option>
-            </select>
-          </label>
-          <button className="icon" disabled={loading} title="Refresh board" aria-label="Refresh board" onClick={load}><RefreshCw size={16}/></button>
+      {error ? <div className="empty" role="alert"><WifiOff/><h2>Couldn’t load incidents</h2>
+        <p>Check your connection and confirm the server is running.</p><button onClick={load}>Retry</button>
+      </div> : <>
+        <div hidden={!board} aria-busy={loading}>
+          <Board rows={rows} key={boardVersion} loading={loading} active={board && !dialog}
+            open={row => setDialog({ type: 'incident', row })}/>
         </div>
-        <div className="row columns" aria-hidden="true">
-          <span>Incident / Service</span><span>Severity</span><span>Status</span><span>Owner</span><span>Reported</span>
-        </div>
-        {loading ? <p className="empty" role="status">Loading incidents…</p> :
-          error ? <div className="empty error" role="alert">{error} <button onClick={load}>Retry</button></div> :
-          visible.length ? visible.map(row => <IncidentRow key={row._id} row={row} open={() => setDialog({ row })}/>) :
-          <p className="empty">{rows.length ? 'No incidents match your filters.' : 'Create your first incident to start tracking.'}</p>}
-        {!offline && <div className="count" role="status">Showing {visible.length} of {rows.length} incidents</div>}
-      </section>
+        {!board && <Analytics rows={rows} loading={loading}/>}
+      </>}
     </main>
-    {dialog && (dialog.type === 'handoff'
-      ? <Handoff rows={rows} close={close}/>
-      : <IncidentDialog row={dialog.row} close={close} onSaved={onSaved}/>)}
+    <div className="notice" role="status">{notice}</div>
+    {dialog?.type === 'help' && <Help close={close}/>}
+    {dialog?.type === 'handoff' && <Handoff rows={rows} close={close}/>}
+    {dialog?.type === 'incident' && <IncidentDialog row={dialog.row} close={close} onSaved={onSaved}/>}
   </>
 }
 
