@@ -1,6 +1,6 @@
 import express from 'express'
 import { ObjectId } from 'mongodb'
-import { InputError, newIncident, transition } from './rules.js'
+import { InputError, newIncident, normalizeIncident, sortIncidents, transition } from './rules.js'
 
 export function createApp(incidents) {
   const app = express()
@@ -9,7 +9,7 @@ export function createApp(incidents) {
 
   app.get('/api/incidents', async (_req, res) => {
     const rows = await incidents.find().sort({ createdAt: -1, _id: -1 }).toArray()
-    res.json(rows)
+    res.json(sortIncidents(rows.map(normalizeIncident)))
   })
 
   app.post('/api/incidents', async (req, res) => {
@@ -23,11 +23,12 @@ export function createApp(incidents) {
     const _id = new ObjectId(req.params.id)
     const { from, changes } = transition(req.body)
     // A stale tab cannot overwrite an incident that another tab has advanced.
-    const incident = await incidents.findOneAndUpdate(
+    const raw = await incidents.findOneAndUpdate(
       { _id, status: from },
       { $set: changes },
       { returnDocument: 'after' }
     )
+    const incident = raw ? normalizeIncident(raw) : raw
     if (incident) return res.json(incident)
     if (!await incidents.findOne({ _id }, { projection: { _id: 1 } })) {
       return res.status(404).json({ error: 'Incident not found.' })

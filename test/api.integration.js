@@ -64,3 +64,47 @@ test('create, list, investigate and resolve with an atomic status guard', async 
   assert.equal(stored.status, 'Resolved')
   assert.equal(stored.resolution, fix.resolution)
 })
+
+test('POST computes priority server-side, stores businessImpact and ignores client priority', async () => {
+  await send('POST', '', { ...sample, businessImpact: 'Urgent' }, 400)
+  const created = await send('POST', '', {
+    ...sample,
+    severity: 'Critical',
+    businessImpact: 'High',
+    priority: 'P4'
+  }, 201)
+  assert.equal(created.businessImpact, 'High')
+  assert.equal(created.priority, 'P1')
+  const stored = await incidents.findOne({ _id: new ObjectId(created._id) })
+  assert.equal(stored.businessImpact, 'High')
+  assert.equal(stored.priority, 'P1')
+})
+
+test('GET normalizes legacy records and sorts unresolved incidents by priority first', async () => {
+  await incidents.deleteMany({})
+  const now = new Date()
+  const { insertedId: legacyId } = await incidents.insertOne({
+    title: 'Legacy critical issue',
+    service: 'Billing',
+    owner: 'Maya',
+    severity: 'Critical',
+    action: 'Inspect logs',
+    status: 'Open',
+    createdAt: new Date(+now - 1000),
+    updatedAt: new Date(+now - 1000)
+  })
+  const lowOpen = await send('POST', '', { ...sample, title: 'Low open issue', severity: 'Low', businessImpact: 'Low' }, 201)
+  const p1Open = await send('POST', '', { ...sample, title: 'P1 open issue', severity: 'Critical', businessImpact: 'High' }, 201)
+  const p1Resolved = await send('POST', '', { ...sample, title: 'P1 resolved issue', severity: 'Critical', businessImpact: 'High' }, 201)
+  await send('PATCH', `/${p1Resolved._id}/status`, { status: 'Investigating' }, 200)
+  await send('PATCH', `/${p1Resolved._id}/status`, { status: 'Resolved', resolution: 'Fixed issue' }, 200)
+
+  const list = await send('GET', '', undefined, 200)
+  const legacy = list.find(row => row._id === legacyId.toString())
+  assert.equal(legacy.businessImpact, 'Medium')
+  assert.equal(legacy.priority, 'P2')
+  assert.deepEqual(
+    list.map(row => row._id),
+    [p1Open._id, legacyId.toString(), lowOpen._id, p1Resolved._id]
+  )
+})
